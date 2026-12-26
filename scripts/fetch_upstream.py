@@ -1,9 +1,13 @@
 import sys
 from datetime import datetime
-import pytz
-from os.path import basename, join
+try:
+    from zoneinfo import ZoneInfo
+    HK_TZ = ZoneInfo('Asia/Hong_Kong')
+except ImportError:
+    import pytz
+    HK_TZ = pytz.timezone('Asia/Hong_Kong')
+from os.path import basename, isfile, join
 from glob import iglob
-import sys
 from operator import itemgetter
 from itertools import chain, product
 from bracket_expand import bracket_expand, punct_expand
@@ -16,7 +20,7 @@ except IndexError:
     print('Error: Please provide upstream directory as a command line argument.', file=sys.stderr)
     sys.exit(-1)
 
-current_date = (datetime.fromisoformat(sys.argv[2]).astimezone if len(sys.argv) > 2 else datetime.now)(pytz.timezone('Asia/Hong_Kong')).strftime('%Y.%m.%d')  # stick to HKT to avoid confusion
+current_date = (datetime.fromisoformat(sys.argv[2]).astimezone if len(sys.argv) > 2 else datetime.now)(HK_TZ).strftime('%Y.%m.%d')  # stick to HKT to avoid confusion
 
 def generate_header(dictionary_name):
     return f'''# Rime dictionary
@@ -48,7 +52,7 @@ with open(join(upstream_dir, 'char.csv'), encoding='utf-8') as f:
         char, jyutping, pron_rank, tone_var, literary_vernacular, comment = line.rstrip('\n').split(',')
         pron_rank = {
             '預設': '',
-            '常用': '5%',
+            '常用': '12%',
             '罕見': '3%',
             '棄用': '0%',
         }[pron_rank]
@@ -62,13 +66,13 @@ with open('jyut6ping3.chars.dict.yaml', 'w', encoding='utf-8') as f:
         line = (char, jyutping, pron_rank) if pron_rank else (char, jyutping)
         print(*line, sep='\t', file=f)
 
-# word
+# word (pure-Han lexicons: word.csv, phrase.csv, fragment.csv, proper_nouns.csv)
 
 include_cols = ['char', 'jyutping']
 words_list = []
 
 for filename in iglob(join(upstream_dir, '*.csv')):
-    if basename(filename) != 'char.csv':
+    if basename(filename) not in ('char.csv', 'lettered.csv'):
         with open(filename, encoding='utf-8') as f:
             cols = next(f).rstrip('\n').split(',')
             if all(col in cols for col in include_cols):
@@ -84,3 +88,24 @@ with open('jyut6ping3.words.dict.yaml', 'w', encoding='utf-8') as f:
         if prev_line != line:
             print(*line, sep='\t', file=f)
             prev_line = line
+
+# lettered (alphanumeric & Latin-script mixed vocabulary: lettered.csv)
+
+lettered_csv = join(upstream_dir, 'lettered.csv')
+if isfile(lettered_csv):
+    lettered_list = []
+    with open(lettered_csv, encoding='utf-8') as f:
+        next(f)  # skip header
+        for line in f:
+            char, jyutping, *_ = line.rstrip('\n').split(',')
+            lettered_list.append((char, jyutping))
+
+    lettered_list.sort(key=sort_criteria)
+
+    with open('jyut6ping3.lettered.dict.yaml', 'w', encoding='utf-8') as f:
+        print(generate_header('lettered'), file=f)
+        prev_line = None
+        for line in lettered_list:
+            if prev_line != line:
+                print(*line, sep='\t', file=f)
+                prev_line = line
